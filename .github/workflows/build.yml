@@ -74,7 +74,9 @@ jobs:
             --manifest build/AndroidManifest.xml --min-sdk-version 29 \
             --version-code 2 --version-name 2.0
           cd build && unzip -o -q base.apk && cp ../classes.dex . && \
-            zip -q -r base.dexed.apk AndroidManifest.xml classes.dex resources.arsc
+            mkdir -p META-INF/xposed && \
+            printf 'com.nfchider.NfcHook\n' > META-INF/xposed/java_init.list && \
+            zip -q -r base.dexed.apk AndroidManifest.xml classes.dex resources.arsc META-INF/xposed/java_init.list
 
       - name: Sign
         run: |
