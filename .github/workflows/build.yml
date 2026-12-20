@@ -71,7 +71,8 @@ jobs:
           </manifest>
           EOF
           "$AAPT2" link -o build/base.apk -I "$ANDROID_JAR" \
-            --manifest build/AndroidManifest.xml --min-sdk-version 29
+            --manifest build/AndroidManifest.xml --min-sdk-version 29 \
+            --version-code 2 --version-name 2.0
           cd build && unzip -o -q base.apk && cp ../classes.dex . && \
             zip -q -r base.dexed.apk AndroidManifest.xml classes.dex resources.arsc
 
