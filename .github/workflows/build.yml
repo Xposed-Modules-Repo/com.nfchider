@@ -30,7 +30,7 @@ jobs:
           set -e
           REPO=https://repo.maven.apache.org/maven2/io/github/libxposed
           mkdir -p deps
-          for a in api interface; do
+          for a in api interface service; do
             curl -fsSL "$REPO/$a/102.0.0/$a-102.0.0.aar" -o "deps/$a.aar"
             unzip -o -q "deps/$a.aar" classes.jar -d "deps/$a"
           done
