@@ -1,110 +1,93 @@
 package com.nfchider;
 
-import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.pm.FeatureInfo;
 import android.nfc.NfcAdapter;
 import android.nfc.NfcManager;
 import android.util.Log;
 
-import androidx.annotation.NonNull;
-
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 
 import io.github.libxposed.api.XposedInterface.ExceptionMode;
 import io.github.libxposed.api.XposedModule;
 
-import com.nfchider.location.ConfigStore;
-import com.nfchider.location.HookDiagnostics;
-
+/**
+ * NFC Hider — self-contained, always-on.
+ *
+ * Cuts every Java-layer entry point that can reveal NFC capability or obtain
+ * an adapter in the hooked app:
+ *   1. ContextImpl.getSystemService("nfc")       -> null
+ *   2. NfcAdapter static factories               -> null
+ *   3. NfcManager.getDefaultAdapter()            -> null
+ *   4. PackageManager.hasSystemFeature(*nfc*)    -> false
+ *   5. PackageManager.getSystemAvailableFeatures -> NFC features removed
+ */
 public class NfcHook extends XposedModule {
 
     private static final String TAG = "NfcHider";
 
     @Override
-    public void onModuleLoaded(@NonNull ModuleLoadedParam param) {
-        // this 就是框架注入的 XposedInterface；尽早注入以便进程级日志也带框架信息。
-        HookDiagnostics.setApi(this);
-        HookDiagnostics.dumpProcessStart(param);
-    }
+    public void onPackageLoaded(PackageLoadedParam param) {
+        String pkg = param.getPackageName();
+        Log.i(TAG, "Hooking NFC for: " + pkg);
 
-    @Override
-    public void onPackageLoaded(@NonNull PackageLoadedParam param) {
-        try {
-            ConfigStore.init(this);
-        } catch (Throwable ignored) {
-        }
-
-        HookDiagnostics.dumpPackage(param);
-        Log.i(TAG, "Hooking NFC for: " + param.getPackageName());
-
-        hookContextAttach();
+        hookGetSystemService(param);
         hookNfcAdapter();
         hookNfcManager();
         hookPackageManager(param);
+
+        Log.i(TAG, "Hooks installed for: " + pkg);
     }
 
-    /**
-     * Capture an app Context so the {@code ConfigProvider} fallback channel can
-     * be queried when the framework does not provide remote preferences.
-     */
-    private void hookContextAttach() {
+    private void hookGetSystemService(PackageLoadedParam param) {
         try {
-            Method m = ContextWrapper.class.getDeclaredMethod("attachBaseContext", Context.class);
-            hook(m).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-                try {
+            Class<?> cls = param.getDefaultClassLoader().loadClass("android.app.ContextImpl");
+            for (Method m : cls.getDeclaredMethods()) {
+                if (!m.getName().equals("getSystemService")) continue;
+                Class<?>[] ps = m.getParameterTypes();
+                if (ps.length != 1 || ps[0] != String.class) continue;
+                hook(m).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
                     Object arg = chain.getArg(0);
-                    if (arg instanceof Context) ConfigStore.onContextAvailable((Context) arg);
-                } catch (Throwable ignored) {
-                }
-                return chain.proceed();
-            });
+                    if (arg instanceof String && "nfc".equalsIgnoreCase((String) arg)) {
+                        Log.i(TAG, "Blocked getSystemService(nfc)");
+                        return null;
+                    }
+                    return chain.proceed();
+                });
+            }
         } catch (Throwable t) {
-            Log.w(TAG, "hookContextAttach failed: " + t);
+            Log.w(TAG, "hookGetSystemService failed: " + t);
         }
     }
 
     private void hookNfcAdapter() {
         try {
-            for (Method method : NfcAdapter.class.getDeclaredMethods()) {
-                if (method.getReturnType().equals(NfcAdapter.class)
-                        && java.lang.reflect.Modifier.isStatic(method.getModifiers())) {
-                    hook(method).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-                        if (!ConfigStore.isNfcHidden()) {
-                            return chain.proceed();
-                        }
-                        Log.i(TAG, "Blocked: " + chain.getExecutable().getName());
-                        return null;
-                    });
-                }
+            for (Method m : NfcAdapter.class.getDeclaredMethods()) {
+                if (!m.getReturnType().equals(NfcAdapter.class)) continue;
+                if (!Modifier.isStatic(m.getModifiers())) continue;
+                hook(m).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+                    Log.i(TAG, "Blocked NfcAdapter." + chain.getExecutable().getName());
+                    return null;
+                });
             }
         } catch (Throwable t) {
             Log.w(TAG, "hookNfcAdapter failed: " + t);
         }
     }
 
-    /**
-     * BUG-07 fix: {@code NfcManager.getDefaultAdapter()} is an instance method,
-     * so the static-only sweep over {@link NfcAdapter} misses it. Kotlin's
-     * {@code nfcManager.defaultAdapter} and many Java apps go through this path
-     * and would still obtain a live adapter on NFC-capable devices.
-     */
     private void hookNfcManager() {
         try {
-            for (Method method : NfcManager.class.getDeclaredMethods()) {
-                if (method.getReturnType().equals(NfcAdapter.class)
-                        && method.getParameterTypes().length == 0
-                        && !java.lang.reflect.Modifier.isStatic(method.getModifiers())) {
-                    hook(method).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-                        if (!ConfigStore.isNfcHidden()) {
-                            return chain.proceed();
-                        }
-                        Log.i(TAG, "Blocked: NfcManager." + chain.getExecutable().getName());
-                        return null;
-                    });
-                }
+            for (Method m : NfcManager.class.getDeclaredMethods()) {
+                if (!m.getReturnType().equals(NfcAdapter.class)) continue;
+                if (m.getParameterTypes().length != 0) continue;
+                if (Modifier.isStatic(m.getModifiers())) continue;
+                hook(m).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
+                    Log.i(TAG, "Blocked NfcManager." + chain.getExecutable().getName());
+                    return null;
+                });
             }
         } catch (Throwable t) {
             Log.w(TAG, "hookNfcManager failed: " + t);
@@ -115,14 +98,10 @@ public class NfcHook extends XposedModule {
         try {
             Class<?> pmClass = param.getDefaultClassLoader()
                     .loadClass("android.app.ApplicationPackageManager");
-            for (Method method : pmClass.getDeclaredMethods()) {
-                if (!isFeatureQuery(method)) continue;
-                String name = method.getName();
-                hook(method).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
-                    if (!ConfigStore.isNfcHidden()) {
-                        return chain.proceed();
-                    }
-                    if (name.equals("hasSystemFeature")) {
+            for (Method m : pmClass.getDeclaredMethods()) {
+                String name = m.getName();
+                if (name.equals("hasSystemFeature")) {
+                    hook(m).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain -> {
                         Object arg0 = chain.getArg(0);
                         if (arg0 instanceof String
                                 && ((String) arg0).toLowerCase().contains("nfc")) {
@@ -130,34 +109,18 @@ public class NfcHook extends XposedModule {
                             return false;
                         }
                         return chain.proceed();
-                    }
-                    // getSystemAvailableFeatures(): filter NFC out of the array.
-                    return stripNfcFeatures(chain.proceed());
-                });
+                    });
+                } else if (name.equals("getSystemAvailableFeatures")
+                        && m.getParameterTypes().length == 0) {
+                    hook(m).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(chain ->
+                            stripNfcFeatures(chain.proceed()));
+                }
             }
         } catch (Throwable t) {
             Log.w(TAG, "hookPackageManager failed: " + t);
         }
     }
 
-    /**
-     * Feature-query entry points worth intercepting.
-     *
-     * <p>{@code hasSystemFeature} covers the direct question ("do you have NFC?"),
-     * but apps that enumerate hardware call {@code getSystemAvailableFeatures()}.
-     * Hiding only the former left the feature plainly visible in the latter.
-     */
-    private static boolean isFeatureQuery(Method method) {
-        String n = method.getName();
-        if (n.equals("hasSystemFeature")) return true;
-        if (n.equals("getSystemAvailableFeatures")) {
-            // FeatureInfo[] getSystemAvailableFeatures()
-            return method.getParameterTypes().length == 0;
-        }
-        return false;
-    }
-
-    /** Drops every NFC FeatureInfo from a {@code getSystemAvailableFeatures()} result. */
     private static Object stripNfcFeatures(Object result) {
         if (!(result instanceof FeatureInfo[])) return result;
         FeatureInfo[] in = (FeatureInfo[]) result;

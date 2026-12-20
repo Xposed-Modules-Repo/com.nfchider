@@ -1,0 +1,92 @@
+name: Build (native toolchain)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install platform + build-tools
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Resolve dependency jars from AAR
+        run: |
+          set -e
+          REPO=https://repo.maven.apache.org/maven2/io/github/libxposed
+          mkdir -p deps
+          for a in api interface; do
+            curl -fsSL "$REPO/$a/102.0.0/$a-102.0.0.aar" -o "deps/$a.aar"
+            unzip -o -q "deps/$a.aar" classes.jar -d "deps/$a"
+          done
+
+      - name: Compile NfcHook.java
+        run: |
+          set -e
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          CP="$ANDROID_JAR:deps/api/classes.jar:deps/interface/classes.jar"
+          mkdir -p classes
+          javac -source 17 -target 17 -cp "$CP" -d classes src/NfcHook.java
+
+      - name: Dex
+        run: |
+          set -e
+          D8="$ANDROID_HOME/build-tools/36.0.0/d8"
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          "$D8" --lib "$ANDROID_JAR" --output classes.dex $(find classes -name '*.class')
+
+      - name: Build resources
+        run: |
+          set -e
+          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          mkdir -p build
+          # Minimal manifest for a bare Xposed module (no resources, no app icon).
+          cat > build/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.nfchider">
+            <application android:label="NFC Hider">
+              <meta-data android:name="xposedmodule" android:value="true" />
+              <meta-data android:name="xposeddescription" android:value="Hide NFC from scoped apps" />
+              <meta-data android:name="xposedminversion" android:value="101" />
+            </application>
+          </manifest>
+          EOF
+          "$AAPT2" link -o build/base.apk -I "$ANDROID_JAR" \
+            --manifest build/AndroidManifest.xml --min-sdk-version 29
+          cd build && unzip -o -q base.apk && cp ../classes.dex . && \
+            zip -q -r base.dexed.apk AndroidManifest.xml classes.dex resources.arsc
+
+      - name: Sign
+        run: |
+          set -e
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          keytool -genkeypair -noprompt \
+            -alias debug -keyalg RSA -keysize 2048 -validity 10000 \
+            -keystore debug.jks -storepass android -keypass android \
+            -dname "CN=NfcHider" >/dev/null 2>&1
+          cp build/base.dexed.apk build/NfcHider.apk
+          "$BT/apksigner" sign --ks debug.jks --ks-pass pass:android \
+            --key-pass pass:android build/NfcHider.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NfcHider
+          path: build/NfcHider.apk
