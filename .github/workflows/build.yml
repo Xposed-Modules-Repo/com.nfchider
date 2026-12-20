@@ -49,7 +49,10 @@ jobs:
           D8="$ANDROID_HOME/build-tools/36.0.0/d8"
           ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
           mkdir -p dexout
-          "$D8" --lib "$ANDROID_JAR" --output dexout $(find classes -name '*.class')
+          # Bundle libxposed service (contains XposedProvider) so the framework
+          # can bind the provider declared in the manifest.
+          "$D8" --lib "$ANDROID_JAR" --output dexout \
+            $(find classes -name '*.class') deps/service/classes.jar
           cp dexout/classes.dex ./classes.dex
 
       - name: Build resources
@@ -64,6 +67,10 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android"
               package="com.nfchider">
             <application android:label="NFC Hider">
+              <provider
+                  android:name="io.github.libxposed.service.XposedProvider"
+                  android:authorities="com.nfchider.XposedService"
+                  android:exported="true" />
               <meta-data android:name="xposedmodule" android:value="true" />
               <meta-data android:name="xposeddescription" android:value="Hide NFC from scoped apps" />
               <meta-data android:name="xposedminversion" android:value="101" />
