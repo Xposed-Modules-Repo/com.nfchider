@@ -48,7 +48,9 @@ jobs:
           set -e
           D8="$ANDROID_HOME/build-tools/36.0.0/d8"
           ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
-          "$D8" --lib "$ANDROID_JAR" --output classes.dex $(find classes -name '*.class')
+          mkdir -p dexout
+          "$D8" --lib "$ANDROID_JAR" --output dexout $(find classes -name '*.class')
+          cp dexout/classes.dex ./classes.dex
 
       - name: Build resources
         run: |
