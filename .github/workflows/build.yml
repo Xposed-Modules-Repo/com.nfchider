@@ -41,7 +41,7 @@ jobs:
           ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
           CP="$ANDROID_JAR:deps/api/classes.jar:deps/interface/classes.jar"
           mkdir -p classes
-          javac -source 17 -target 17 -cp "$CP" -d classes src/NfcHook.java
+          javac -source 17 -target 17 -cp "$CP" -d classes src/NfcHook.java src/App.java
 
       - name: Dex
         run: |
@@ -66,7 +66,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android"
               package="com.nfchider">
-            <application android:label="NFC Hider">
+            <application android:name="com.nfchider.App" android:label="NFC Hider">
               <provider
                   android:name="io.github.libxposed.service.XposedProvider"
                   android:authorities="com.nfchider.XposedService"
@@ -79,7 +79,7 @@ jobs:
           EOF
           "$AAPT2" link -o build/base.apk -I "$ANDROID_JAR" \
             --manifest build/AndroidManifest.xml --min-sdk-version 29 \
-            --version-code 2 --version-name 2.0
+            --target-sdk-version 36 --version-code 2 --version-name 2.0
           cd build && unzip -o -q base.apk && cp ../classes.dex . && \
             mkdir -p META-INF/xposed && \
             printf 'com.nfchider.NfcHook\n' > META-INF/xposed/java_init.list && \
