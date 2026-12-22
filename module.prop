@@ -1,5 +1,5 @@
 name=NFC Hider
 author=furina707
 description=按应用 Hook：在 LSPosed 作用域中勾选需要生效的应用，重启该应用即可对其隐藏 NFC 硬件。支持 Android 10+。
-version=2.1
-versionCode=3
+version=1.2
+versionCode=1
