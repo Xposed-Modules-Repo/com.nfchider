@@ -3,6 +3,7 @@
 LSPosed 模块：对作用域内选中的应用隐藏 NFC 硬件。基于 libxposed API 102，支持 Android 10+（minSdk 29）。
 
 - Telegram：https://t.me/mccrlab
+- [@mccrlab](https://t.me/+IGwB88cAByY2NGNk)
 - Issue：https://github.com/furina707/com.nfchider/issues
 
 ## 工作原理
